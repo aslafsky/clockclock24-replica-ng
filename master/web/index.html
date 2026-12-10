@@ -218,6 +218,20 @@
     .btn-clock { transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); }
     @starting-style { .clock-box:not(.hidden) .btn-clock { opacity: 0; transform: scale(0.95); } }
     .hidden .btn-clock { display: none; }
+    /* Touch: quadrants on a phone-sized dial are ~21px, too small for a finger.
+       Use 44px buttons in a square centred on the dial, over its neighbours;
+       the outer columns shift inward so the square stays on screen. */
+    @media (pointer: coarse) {
+      .clock-box:not(.hidden) { z-index: 3; }
+      .btn-clock { --bw: max(44px, 50%); width: var(--bw); height: var(--bw); font-size: 14px;
+        background: var(--frame); box-shadow: inset 0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.25); }
+      .btn-clock-tl { top: auto; left: auto; right: 50%; bottom: 50%; }
+      .btn-clock-tr { top: auto; right: auto; left: 50%; bottom: 50%; }
+      .btn-clock-bl { bottom: auto; left: auto; right: 50%; top: 50%; }
+      .btn-clock-br { bottom: auto; right: auto; left: 50%; top: 50%; }
+      :is(#clock-0, #clock-1, #clock-2) .btn-clock { translate: max(0px, calc(46px - var(--c) / 2 - 8px)) 0; }
+      :is(#clock-21, #clock-22, #clock-23) .btn-clock { translate: min(0px, calc(var(--c) / 2 + 8px - 46px)) 0; }
+    }
 
     .wall-note { margin: 8px 2px 0; display: flex; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; }
     .status-strip {
@@ -542,10 +556,14 @@
       .wall-note.small { font-size: 12px; }
       body { font-size: 16px; }
       .small, .hint, .field label, .note, .field-error, .wk-day { font-size: 14px; }
-      .wheel { --rx: 188px; --ry: 58px; --fs: 26px; height: 112px; }
+      .wheel { --rx: 188px; --ry: 58px; --fs: 24px; height: 112px; margin-inline: -12px; }
       .in-use { display: block; margin: 2px 0 0; font-size: 14px; }
       .in-use::first-letter { text-transform: uppercase; }
       h1 { font-size: 22px; }
+    }
+    /* Small phones (e.g. iPhone SE): smaller names so two still fit each side */
+    @media (max-width: 360px) {
+      .wheel { --fs: 20px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -913,18 +931,24 @@
   // Each side is packed outward by real word widths with one equal gap, then
   // both names at a level take the larger of the two distances, so the wheel
   // stays symmetric and nothing overlaps whatever the word lengths.
-  let wheelWidths = []
+  let wheelWidths = [], wheelBoxW = 0
   function wheelLayout(c) {
-    const n = modes.length, x = new Array(n).fill(null), gap = wheelFs * 0.9
+    const n = modes.length, x = new Array(n).fill(null)
     const i0 = ((c % n) + n) % n
     const at = k => ((i0 + k) % n + n) % n
     // Level by level: each side needs its previous word's half width, the
     // gap and its own half width; both sides take whichever needs more room
     const half = (k, dir) => wheelWidths[at(dir * k)] * wheelScale(k) / 2
+    const need = k => Math.max(half(k - 1, 1) + half(k, 1), half(k - 1, -1) + half(k, -1))
+    // On narrow screens tighten the gap so two names each side still fit
+    // inside the wheel, as they do on a wide screen
+    const room = (wheelBoxW || 2 * wheelRx) / 2 - 4
+    const words = need(1) + need(2) + Math.max(half(2, 1), half(2, -1))
+    const gap = Math.max(6, Math.min(wheelFs * 0.9, (room - words) / 2))
     x[i0] = 0
     let dist = 0
     for (let k = 1; k <= n / 2; k++) {
-      dist += Math.max(half(k - 1, 1) + half(k, 1), half(k - 1, -1) + half(k, -1)) + gap
+      dist += need(k) + gap
       if (k < n / 2) x[at(k)] = dist      // the slot straight behind is shared;
       x[at(-k)] = -dist                    // it sits on the left, as before
     }
@@ -932,7 +956,7 @@
   }
 
   function renderWheel() {
-    if (wheelWidths.length !== modes.length) wheelWidths = [...wheelEl.children].map(s => s.offsetWidth)
+    if (wheelWidths.length !== modes.length) { wheelWidths = [...wheelEl.children].map(s => s.offsetWidth); wheelBoxW = wheelEl.clientWidth }
     // Blend the two whole-step layouts either side of the current position
     const base = Math.floor(wheelPos), f = wheelPos - base
     const LA = wheelLayout(base), LB = wheelLayout(base + 1)
@@ -965,7 +989,7 @@
   function wheelTick(now) {
     // Fixed 8ms substeps keep the spring stable when a phone drops frames
     let dt = Math.max(0, Math.min(64, now - (wheelLast || now))); wheelLast = now
-    const w = reduceMotion ? 0.06 : wheelW
+    const w = wheelW
     while (dt > 0) {
       const h = Math.min(8, dt); dt -= h
       wheelVel += (w * w * (wheelTarget - wheelPos) - 2 * w * wheelVel) * h
@@ -973,10 +997,14 @@
       wheelPos += wheelVel * h
     }
     renderWheel()
-    if (Math.abs(wheelTarget - wheelPos) < 0.004 && Math.abs(wheelVel) < 0.0002) {
+    const err = Math.abs(wheelTarget - wheelPos), speed = Math.abs(wheelVel)
+    // Visually landed: start the preview now rather than after the last pixel of the glide
+    if (!wheelLanded && err < 0.06 && speed < 0.001) { wheelLanded = true; wheelSettled(true) }
+    if (err < 0.004 && speed < 0.0002) {
       wheelPos = wheelTarget; wheelVel = 0; wheelW = WHEEL_W; renderWheel()
       wheelRaf = 0; wheelLast = 0
-      wheelSettled(true)
+      if (!wheelLanded) wheelSettled(true)
+      wheelLanded = false
       return
     }
     wheelRaf = requestAnimationFrame(wheelTick)
@@ -995,14 +1023,16 @@
     wheelLabelIndex = i
   }
 
+  let wheelLanded = false
   function wheelGo(t) {
     wheelTarget = t
+    wheelLanded = false
     updateWheelButton(wheelIndex(t))
     clearTimeout(wheelTryTimer)
     if (!wheelRaf) wheelRaf = requestAnimationFrame(wheelTick)
   }
-  // Top speed: 8 names a second. Stops bad touch timings from spinning the wheel.
-  const WHEEL_MAX_VEL = 0.008, WHEEL_W = 0.024
+  // Top speed: 12 names a second. Stops bad touch timings from spinning the wheel.
+  const WHEEL_MAX_VEL = 0.012, WHEEL_W = 0.024
   // Spring stiffness: WHEEL_W for steps and taps; a flick lowers it so the
   // wheel coasts to its stop point and only ever slows down
   let wheelW = WHEEL_W
@@ -1112,14 +1142,15 @@
       const [t0, p0] = recent[0], span = Math.max(30, last[0] - t0)
       vel = clampVel((last[1] - p0) / span)
     }
-    // Coast about 160ms worth of the release speed, rounded to a name
-    const reach = d.touch ? 2 : 3
-    const target = Math.round(wheelPos + Math.max(-reach, Math.min(reach, vel * 160)))
+    // Coast about 300ms worth of the release speed, rounded to a name, so the
+    // wheel glides out like a native list instead of braking hard
+    const reach = 3
+    const target = Math.round(wheelPos + Math.max(-reach, Math.min(reach, vel * 300)))
     const dist = target - wheelPos
     if (Math.abs(dist) > 0.05 && Math.sign(dist) === Math.sign(vel)) {
       // With stiffness = speed / distance a critically damped spring decelerates
       // the whole way, with no extra push toward the target
-      wheelW = Math.max(0.006, Math.min(WHEEL_W, vel / dist))
+      wheelW = Math.max(0.0033, Math.min(WHEEL_W, vel / dist))
       wheelVel = vel
     }
     wheelGo(target)
@@ -1153,6 +1184,7 @@
     wheelFs = parseFloat(cs.getPropertyValue("--fs")) || 38
     // Natural width of each name at full size (transforms don't affect this)
     wheelWidths = [...wheelEl.children].map(s => s.offsetWidth)
+    wheelBoxW = wheelEl.clientWidth
     renderWheel()
   }
   addEventListener("resize", measureWheel)
@@ -2254,8 +2286,8 @@
 
   // Sets hand[id] to specified angles
   function setHands(id, h, m, sec, secM = sec, timing = 'ease', timingM = timing) {
-    // Reduced motion: hands jump straight to their final position
-    if (reduceMotion) { sec = 0; secM = 0 }
+    // The dials always animate, even with Reduce Motion on: their movement is
+    // the content (it mirrors the real clock and is what a preview shows)
     motionEnd = Math.max(motionEnd, Date.now() + Math.max(sec, secM) * 1000)
     const clock = document.querySelector(`.clock--${id}`)
     clock.style.setProperty(`--small-hand`, `${h}deg`)
@@ -2839,7 +2871,7 @@
     }
     lastTime = hhmm(now)
     previewUntil = Date.now() + 90000
-    animTimeout(() => dispatchAnimation(mode, lastTime), reduceMotion ? 0 : REWIND_MS)
+    animTimeout(() => dispatchAnimation(mode, lastTime), REWIND_MS)
   }
 
   // The page's first draw sweeps quickly to the time (see setTime)
