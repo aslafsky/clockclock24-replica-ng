@@ -963,13 +963,18 @@
   // Critically damped spring toward wheelTarget; keeps flick velocity and
   // retargets smoothly if the wheel is turned again mid-flight
   function wheelTick(now) {
-    const dt = Math.min(32, now - (wheelLast || now)); wheelLast = now
-    const w = reduceMotion ? 0.06 : 0.024
-    wheelVel += (w * w * (wheelTarget - wheelPos) - 2 * w * wheelVel) * dt
-    wheelPos += wheelVel * dt
+    // Fixed 8ms substeps keep the spring stable when a phone drops frames
+    let dt = Math.max(0, Math.min(64, now - (wheelLast || now))); wheelLast = now
+    const w = reduceMotion ? 0.06 : wheelW
+    while (dt > 0) {
+      const h = Math.min(8, dt); dt -= h
+      wheelVel += (w * w * (wheelTarget - wheelPos) - 2 * w * wheelVel) * h
+      wheelVel = clampVel(wheelVel)
+      wheelPos += wheelVel * h
+    }
     renderWheel()
-    if (Math.abs(wheelTarget - wheelPos) < 0.0005 && Math.abs(wheelVel) < 0.00005) {
-      wheelPos = wheelTarget; wheelVel = 0; renderWheel()
+    if (Math.abs(wheelTarget - wheelPos) < 0.004 && Math.abs(wheelVel) < 0.0002) {
+      wheelPos = wheelTarget; wheelVel = 0; wheelW = WHEEL_W; renderWheel()
       wheelRaf = 0; wheelLast = 0
       wheelSettled(true)
       return
@@ -996,11 +1001,19 @@
     clearTimeout(wheelTryTimer)
     if (!wheelRaf) wheelRaf = requestAnimationFrame(wheelTick)
   }
+  // Top speed: 8 names a second. Stops bad touch timings from spinning the wheel.
+  const WHEEL_MAX_VEL = 0.008, WHEEL_W = 0.024
+  // Spring stiffness: WHEEL_W for steps and taps; a flick lowers it so the
+  // wheel coasts to its stop point and only ever slows down
+  let wheelW = WHEEL_W
+  function clampVel(v) { return Math.max(-WHEEL_MAX_VEL, Math.min(WHEEL_MAX_VEL, v || 0)) }
   function wheelStop() {
     cancelAnimationFrame(wheelRaf); wheelRaf = 0; wheelLast = 0
+    wheelVel = 0; wheelW = WHEEL_W
     clearTimeout(wheelTryTimer)
   }
-  function wheelStep(n) { wheelGo(Math.round(wheelTarget) + n) }
+  // ‹ › and arrow keys move exactly one name from where the wheel is heading
+  function wheelStep(n) { wheelVel = 0; wheelW = WHEEL_W; wheelGo(Math.round(wheelTarget) + n) }
 
   // Updates labels; when the user turned the wheel, plays the mode on the dials
   let wheelTryTimer, previewing = false, wheelLabelIndex
@@ -1053,11 +1066,12 @@
     if (e.button !== 0) return
     wheelEl.setPointerCapture(e.pointerId)
     wheelEl.classList.add("dragging")
+    const wasSpinning = !!wheelRaf
     wheelStop()
-    // Fingers move fast and far, so touch turns the wheel more slowly than a mouse
+    // Fingers move fast and far, so touch turns the wheel a little more slowly than a mouse
     const touch = e.pointerType !== "mouse"
-    wheelDrag = { x: e.clientX, start: wheelPos, moved: false, samples: [[e.timeStamp, wheelPos]], target: e.target,
-      touch, pxPerItem: wheelRx * (touch ? 0.9 : 0.5), slop: touch ? 8 : 3 }
+    wheelDrag = { x: e.clientX, start: wheelPos, moved: false, samples: [[performance.now(), wheelPos]], target: e.target,
+      touch, wasSpinning, pxPerItem: wheelRx * (touch ? 0.65 : 0.5), slop: touch ? 8 : 3 }
   })
   wheelEl.addEventListener("pointermove", e => {
     if (!wheelDrag) return
@@ -1069,27 +1083,46 @@
       dx = e.clientX - wheelDrag.x
     }
     wheelPos = wheelDrag.start - dx / wheelDrag.pxPerItem
-    wheelDrag.samples.push([e.timeStamp, wheelPos])
-    if (wheelDrag.samples.length > 6) wheelDrag.samples.shift()
+    wheelDrag.samples.push([performance.now(), wheelPos])
+    if (wheelDrag.samples.length > 8) wheelDrag.samples.shift()
     renderWheel()
     if (wheelIndex(wheelPos) !== wheelLabelIndex) updateWheelButton(wheelIndex(wheelPos))
   })
-  function wheelEndDrag() {
+  function wheelEndDrag(e) {
     if (!wheelDrag) return
     const d = wheelDrag
     wheelDrag = null
     wheelEl.classList.remove("dragging")
-    if (!d.moved) {                               // a click on a side name turns to it
-      const s = d.target.closest && d.target.closest("span")
+    wheelVel = 0; wheelW = WHEEL_W
+    if (!d.moved) {
+      // A tap on a spinning wheel just stops it on the nearest name;
+      // a tap on a resting side name turns to it
+      const s = !d.wasSpinning && d.target.closest && d.target.closest("span")
       wheelGo(Math.round(wheelPos + (s ? wheelOffset(+s.dataset.i, wheelPos) : 0)))
       return
     }
-    // Velocity from the last ~100ms only, so a pause before lifting doesn't fling
-    const [t1, p1] = d.samples[d.samples.length - 1]
-    const [t0, p0] = d.samples.find(([t]) => t1 - t <= 100) || d.samples[0]
-    wheelVel = t1 > t0 ? (p1 - p0) / (t1 - t0) : 0
-    const reach = d.touch ? 2 : 3, gain = d.touch ? 130 : 220
-    wheelGo(Math.round(wheelPos + Math.max(-reach, Math.min(reach, wheelVel * gain))))
+    // The browser took the gesture over (page scroll): settle where it is
+    if (e && e.type === "pointercancel") { wheelGo(Math.round(wheelPos)); return }
+    // Velocity over the last ~100ms, measured across at least 30ms so two
+    // touch events reported almost together can't produce a huge speed
+    const now = performance.now(), last = d.samples[d.samples.length - 1]
+    const recent = d.samples.filter(([t]) => now - t <= 100)
+    let vel = 0
+    if (recent.length > 1 && now - last[0] < 60) {
+      const [t0, p0] = recent[0], span = Math.max(30, last[0] - t0)
+      vel = clampVel((last[1] - p0) / span)
+    }
+    // Coast about 160ms worth of the release speed, rounded to a name
+    const reach = d.touch ? 2 : 3
+    const target = Math.round(wheelPos + Math.max(-reach, Math.min(reach, vel * 160)))
+    const dist = target - wheelPos
+    if (Math.abs(dist) > 0.05 && Math.sign(dist) === Math.sign(vel)) {
+      // With stiffness = speed / distance a critically damped spring decelerates
+      // the whole way, with no extra push toward the target
+      wheelW = Math.max(0.006, Math.min(WHEEL_W, vel / dist))
+      wheelVel = vel
+    }
+    wheelGo(target)
   }
   wheelEl.addEventListener("pointerup", wheelEndDrag)
   wheelEl.addEventListener("pointercancel", wheelEndDrag)
