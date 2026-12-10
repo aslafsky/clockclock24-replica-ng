@@ -1054,13 +1054,21 @@
     wheelEl.setPointerCapture(e.pointerId)
     wheelEl.classList.add("dragging")
     wheelStop()
-    wheelDrag = { x: e.clientX, start: wheelPos, moved: false, samples: [[e.timeStamp, wheelPos]], target: e.target }
+    // Fingers move fast and far, so touch turns the wheel more slowly than a mouse
+    const touch = e.pointerType !== "mouse"
+    wheelDrag = { x: e.clientX, start: wheelPos, moved: false, samples: [[e.timeStamp, wheelPos]], target: e.target,
+      touch, pxPerItem: wheelRx * (touch ? 0.9 : 0.5), slop: touch ? 8 : 3 }
   })
   wheelEl.addEventListener("pointermove", e => {
     if (!wheelDrag) return
-    const dx = e.clientX - wheelDrag.x
-    if (Math.abs(dx) > 3) wheelDrag.moved = true
-    wheelPos = wheelDrag.start - dx / (wheelRx * 0.5)
+    let dx = e.clientX - wheelDrag.x
+    if (!wheelDrag.moved) {                       // ignore jitter, then start from here without a jump
+      if (Math.abs(dx) <= wheelDrag.slop) return
+      wheelDrag.moved = true
+      wheelDrag.x += Math.sign(dx) * wheelDrag.slop
+      dx = e.clientX - wheelDrag.x
+    }
+    wheelPos = wheelDrag.start - dx / wheelDrag.pxPerItem
     wheelDrag.samples.push([e.timeStamp, wheelPos])
     if (wheelDrag.samples.length > 6) wheelDrag.samples.shift()
     renderWheel()
@@ -1076,9 +1084,12 @@
       wheelGo(Math.round(wheelPos + (s ? wheelOffset(+s.dataset.i, wheelPos) : 0)))
       return
     }
-    const [t0, p0] = d.samples[0], [t1, p1] = d.samples[d.samples.length - 1]
+    // Velocity from the last ~100ms only, so a pause before lifting doesn't fling
+    const [t1, p1] = d.samples[d.samples.length - 1]
+    const [t0, p0] = d.samples.find(([t]) => t1 - t <= 100) || d.samples[0]
     wheelVel = t1 > t0 ? (p1 - p0) / (t1 - t0) : 0
-    wheelGo(Math.round(wheelPos + Math.max(-3, Math.min(3, wheelVel * 220))))
+    const reach = d.touch ? 2 : 3, gain = d.touch ? 130 : 220
+    wheelGo(Math.round(wheelPos + Math.max(-reach, Math.min(reach, wheelVel * gain))))
   }
   wheelEl.addEventListener("pointerup", wheelEndDrag)
   wheelEl.addEventListener("pointercancel", wheelEndDrag)
