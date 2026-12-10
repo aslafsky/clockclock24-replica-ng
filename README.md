@@ -14,6 +14,7 @@ This fork is a minor overhaul with some new animations and modes (videos to be a
      - [x] Scatter
      - [X] Diagonal
 - [x] Cycle mode added to shuffle between animation styles
+- [x] Redesigned [web interface](#web-interface): animation wheel with live previews, settings panel, weekly sleep schedule, phone layout and light/dark mode
 
 [whosmatt's](https://github.com/whosmatt) prior additions to this fork are a general overhaul with some new features:
 - [x] MQTT
@@ -139,32 +140,70 @@ The onboard addressable RGB LED is used as a status indicator:
 
 
 ### Web interface
-On the web application an approximate copy of the clock is shown. The interface allows you to change mode, configure settings, fine-adjust hands and do OTA updates.  
-
-#### ON/OFF and Mode
-
-Animation modes available (for now):
-1. **Lazy**, moves only clock hands that need to be changed by traveling the minimum distance.
-2. **Fun**, moves all clocks in a clockwise direction.
-3. **Waves**, All clocks straighten out and then follow a staggered domino animation. Produces interesting patterns at high speed settings.
-
-#### Speed Multiplier
-The speed multiplier is a global setting that multiplies the speed and acceleration of all animations. It is uncapped, but values above 50-100 may cause the motors to miss steps and lose position. You can only make the clock faster and only integer values are accepted.
-
-#### Sleep Time
-To reduce wear and noise during absence and night time, the clock can automatically turn off at the hours configured in the sleep time settings.
-
-#### MQTT and Home Assistant
-Configuring MQTT allows you to control the mode and on/off state via MQTT. Home Assistant auto-discovery is supported, and the clock will appear as a device with two entities: a select for the mode and a switch for the on/off state. The Sleep Time state will override the on/off state. 
-
-#### Firmware Update
-You can update the firmware directly from the web interface. You can upload your own firmware.bin (make sure to use the correct target), or you can use the `UPDATE FROM GITHUB` button to automatically install the latest automated build form this repository if the clock is connected to the internet.
-
-Credits for the clock's web design animation go to [Manuel Wieser](https://manu.ninja/).
+The clock serves its own web app (see [Master](#master) for the address). It shows a live copy of the clock and lets you choose the animation, preview it, set the sleep schedule and manage settings. It works on desktop and phone, in light or dark mode, and needs no internet connection.
 
 <div align="center">
-<img width="500"  src="/images/web.jpg">
+<img width="800" src="/images/web/web-desktop-light.jpg" alt="Web app on desktop in light mode: the clock preview above the animation wheel">
 </div>
+
+#### Clock preview
+The 24 dials mirror the real clock and animate the same way it does: each mode is reproduced from the firmware's speeds, accelerations, spin directions and timing. The pause button freezes the preview on this page only; the real clock keeps running.
+
+Tap a dial to fine-adjust its hands with **H−**, **H+**, **M−** and **M+**. On phones these are finger-sized buttons centred on the dial. Press <kbd>Esc</kbd> or tap elsewhere to close them.
+
+#### Choosing an animation
+Animations sit on a wheel: drag or flick it, scroll with a trackpad or mouse wheel, use the **‹ ›** buttons, or use the arrow keys. When the wheel stops on a mode, the preview plays the last minute's change in that mode, so you can see it before using it. **Use [mode]** sends it to the clock; the heading shows which mode the clock is running. The **Clock on** switch turns the clock off (hands rest pointing down) or back on.
+
+| Mode | What it does |
+|-|-|
+| **Lazy** | Moves only the hands that need to change, by the shortest route. |
+| **Fun** | Every hand turns clockwise into the new time. |
+| **Waves** | All hands straighten, then roll into the time in a staggered domino wave. |
+| **Propeller** | Hour hands spin clockwise and minute hands counter-clockwise, with extra turns, like propellers. |
+| **Arrow** | Hands gather into a joint pose, then spin into the time in a diagonal sweep across the clock. |
+| **Ripple** | Hands form a wave, then the time ripples out from the centre, mirrored left and right. |
+| **Bubble** | Hands form bubbles, then spin into the time in a checkerboard of opposite directions. |
+| **Gear** | Hands gather into a centred pose, then spin clockwise into the time ring by ring from the middle outwards. |
+| **Scatter** | All hands spin counter-clockwise, column by column from left to right; minute hands spin twice as far. |
+| **Diagonal** | Hands line up diagonally, then turn clockwise into the time one column after another. |
+| **Cascade** | Hands drop to point down, then the time is revealed column by column from left to right. |
+| **Cycle** | Uses a different animation (all except Lazy) each minute. |
+
+<div align="center">
+<img width="800" src="/images/web/web-desktop-dark.jpg" alt="Web app on desktop in dark mode">
+</div>
+
+#### Settings
+**Settings** opens a side panel with two tabs.
+
+**Clock**
+- **Speed:** a multiplier for the speed and acceleration of every animation. Only whole numbers of 1 or more; values above 50–100 can make the motors miss steps and lose position.
+- **Sleep schedule:** a week grid of hours. Drag across hours to shade them; during shaded hours the clock rests with its hands pointing down. Copy one day to weekdays, the weekend or every day. Changes save automatically, and the page footer shows when the next rest starts.
+- **Restart:** an optional daily restart at a chosen hour, or restart now.
+- **Appearance:** Automatic (follows your device), Light or Dark. Saved in your browser; the clock itself isn't affected.
+
+**Connection**
+- **Wi-Fi:** use the clock's own hotspot or join your home network, with a configurable hostname.
+- **MQTT and Home Assistant:** control the mode and on/off state over MQTT. Home Assistant auto-discovery is supported: the clock appears as a device with a select for the mode and a switch for on/off. The sleep schedule overrides the on/off state.
+- **Firmware update:** upload your own `firmware.bin` (make sure it is for the correct board), or press **Update from GitHub** to install the latest automated build from this repository's [Latest Build release](https://github.com/aslafsky/clockclock24-replica-ng/releases/tag/latest) when the clock is online.
+
+<div align="center">
+<img width="800" src="/images/web/web-settings.jpg" alt="Settings panel open on the Clock tab, showing speed and the weekly sleep schedule grid">
+</div>
+
+#### On your phone
+The layout adapts to small screens: the wheel turns with touch and flicks, the dial adjust buttons are sized for fingers, and the sleep schedule wraps each day onto two rows of numbered hours.
+
+<div align="center">
+<img width="260" src="/images/web/web-mobile.jpg" alt="Web app on a phone">
+&nbsp;
+<img width="260" src="/images/web/web-mobile-adjust.jpg" alt="Adjusting a dial's hands on a phone">
+&nbsp;
+<img width="260" src="/images/web/web-mobile-settings.jpg" alt="Settings and sleep schedule on a phone">
+</div>
+
+#### Credits
+Web interface redesign by [aslafsky](https://github.com/aslafsky). Credits for the clock's web design animation go to [Manuel Wieser](https://manu.ninja/).
 
 ### Hands calibration
 Before powering on the clock, you need to manually set all the clock's hands at 6 o'clock. This process needs to be done every time it is disconnected from power.

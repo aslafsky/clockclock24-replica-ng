@@ -8,6 +8,10 @@
   <meta name="theme-color" content="#dfe2e5" media="(prefers-color-scheme: light)"/>
   <meta name="theme-color" content="#232628" media="(prefers-color-scheme: dark)"/>
   <title>ClockClock 24 (replica-ng)</title>
+  <script>
+    // Appearance chosen in Settings, applied before first paint (no flash)
+    try { const t = localStorage.getItem("cc24-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t } catch (e) {}
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 490 490'%3E%3Cstyle xmlns='http://www.w3.org/2000/svg'%3E %23fav %7B stroke: %23000; fill: %23000; %7D @media (prefers-color-scheme: dark) %7B %23fav %7B stroke: %23fff; fill: %23fff; %7D %7D %3C/style%3E%3Cg id='fav'%3E%3Cg%3E%3Cpath d='M233.004,0C104.224,0,0,104.212,0,233.004c0,128.781,104.212,233.004,233.004,233.004 c128.782,0,233.004-104.212,233.004-233.004C466.008,104.222,361.796,0,233.004,0z M244.484,242.659l-63.512,75.511 c-5.333,6.34-14.797,7.156-21.135,1.824c-6.34-5.333-7.157-14.795-1.824-21.135l59.991-71.325V58.028c0-8.284,6.716-15,15-15 s15,6.716,15,15v174.976h0C248.004,236.536,246.757,239.956,244.484,242.659z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E" type="image/svg+xml" />
   <style>
     /* Palette: the physical object — white dials, black hands, a frame,
@@ -34,8 +38,10 @@
       --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
       --gap: calc(var(--c) * 0.035);
     }
+    /* Dark palette: follows the device unless Settings → Appearance picks
+       a theme (data-theme on <html>, set before first paint) */
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --page: #232628;
         --frame: #2d3033;
         --dial: #383b3f;
@@ -50,6 +56,22 @@
         --ok: #5cc28a;
       }
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page: #232628;
+      --frame: #2d3033;
+      --dial: #383b3f;
+      --hand: #f4f4f2;
+      --ink: #eceeef;
+      --muted: #9aa2a9;
+      --line: #474c51;
+      --control: #7a8187;
+      --field: #2a2d30;
+      --signal: #ec4a3f;
+      --signal-text: #ff6b61;
+      --ok: #5cc28a;
+    }
+    :root[data-theme="light"] { color-scheme: light; }
 
     * { box-sizing: border-box; }
 
@@ -686,6 +708,16 @@
         <button type="button" class="btn danger" onclick="restartDevice()">Restart now</button>
       </div>
       <p class="note" id="restart-note" role="status" style="margin-top:8px"></p>
+    </section>
+
+    <section>
+      <div class="head"><h2>Appearance</h2></div>
+      <p class="hint">How this page looks on this device. The clock itself doesn't change.</p>
+      <div id="theme" class="seg" role="group" aria-label="Appearance">
+        <button type="button" id="theme-auto" aria-pressed="false" onclick="setTheme('auto')">Automatic</button>
+        <button type="button" id="theme-light" aria-pressed="false" onclick="setTheme('light')">Light</button>
+        <button type="button" id="theme-dark" aria-pressed="false" onclick="setTheme('dark')">Dark</button>
+      </div>
     </section>
     </div>
 
@@ -1349,6 +1381,23 @@
     if (!e.target.closest(".clock-box"))
       deselectClock()
   })
+
+  /* Appearance: Automatic follows the device; Light or Dark is kept in this browser */
+  const THEME_BAR = { light: "#dfe2e5", dark: "#232628" }
+  function setTheme(t) {
+    const root = document.documentElement
+    if (t === "light" || t === "dark") root.dataset.theme = t; else { t = "auto"; delete root.dataset.theme }
+    try { t === "auto" ? localStorage.removeItem("cc24-theme") : localStorage.setItem("cc24-theme", t) } catch (e) {}
+    for (const k of ["auto", "light", "dark"]) {
+      const b = document.getElementById("theme-" + k)
+      b.classList.toggle("active", k === t)
+      b.setAttribute("aria-pressed", k === t)
+    }
+    // Browser bar colour: both tags follow the forced theme, or their own media query
+    document.querySelectorAll('meta[name="theme-color"]').forEach(m =>
+      m.content = t === "auto" ? THEME_BAR[m.media.includes("dark") ? "dark" : "light"] : THEME_BAR[t])
+  }
+  setTheme(document.documentElement.dataset.theme || "auto")
 
   /* Settings sheet */
   const settingsSheet = document.getElementById("settings")
